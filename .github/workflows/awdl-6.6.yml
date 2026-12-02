@@ -1,0 +1,80 @@
+name: Build AWDL WLAN Modules 6.6 (marble)
+
+on:
+  push:
+    branches:
+      - "17-6.6-awdl"
+  workflow_dispatch:
+    inputs:
+      clang_major:
+        description: "Alchemist LLVM Clang major version ('latest' for newest available)"
+        required: false
+        default: "latest"
+        type: string
+
+concurrency:
+  group: marble-6.6-awdl-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-awdl-66:
+    name: Compile-Test AWDL 6.6 (wonder + cnss2 + qca6490)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Free Runner Disk Space
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/.ghcup \
+            /usr/share/swift
+          df -h /
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Restore Kernel Output Cache (kout)
+        id: cache-kout
+        uses: actions/cache/restore@v4
+        with:
+          path: kout
+          key: marble-awdl-kout-v2-${{ inputs.clang_major || 'latest' }}
+          restore-keys: |
+            marble-awdl-kout-v2-
+
+      - name: Build Base Kernel (kout)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLANG_MAJOR: ${{ inputs.clang_major || 'latest' }}
+        run: |
+          chmod +x ./build-awdl-6.6.sh
+          ./build-awdl-6.6.sh base
+
+      - name: Save Kernel Output Cache (kout)
+        if: steps.cache-kout.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: kout
+          key: marble-awdl-kout-v2-${{ inputs.clang_major || 'latest' }}
+
+      - name: Build External AWDL Modules
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLANG_MAJOR: ${{ inputs.clang_major || 'latest' }}
+        run: |
+          ./build-awdl-6.6.sh modules
+
+      - name: Upload Built Modules & Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marble-awdl-6.6-modules
+          path: |
+            awdl-modules-out/*.ko
+            log.txt
+          if-no-files-found: warn
+          retention-days: 7
